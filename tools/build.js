@@ -17,6 +17,15 @@ const b64 = u => Buffer.from(u).toString("base64");
   const mat = await wc.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
   const raw = await wc.subtle.deriveBits({ name: "PBKDF2", salt, iterations: IT, hash: "SHA-256" }, mat, 256);
   const key = await wc.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  // 오타로 비밀번호가 바뀌면 기존 기기들이 잠기므로, 지금 사이트를 같은 비밀번호로 열 수 있는지 먼저 확인한다.
+  // 비밀번호를 일부러 바꿀 때만 MANDONG_CHANGE_PW=1 을 준다.
+  if (fs.existsSync(out) && !process.env.MANDONG_CHANGE_PW) {
+    const old = fs.readFileSync(out, "utf8"), g = k => (old.match(new RegExp(k + ':"([^"]+)"')) || [])[1];
+    if (g("ct")) {
+      try { await wc.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(g("iv"), "base64") }, key, Buffer.from(g("ct"), "base64")); }
+      catch (e) { console.error("비밀번호가 지금 사이트와 다릅니다. 빌드를 멈췄습니다."); process.exit(1); }
+    }
+  }
   const ct = await wc.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(code));
   const back = new TextDecoder().decode(await wc.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
   if (back !== code) throw new Error("roundtrip failed");
